@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Labirinto 3D - Encontre as 500 Chaves</title>
+<style>
+body { margin:0; overflow:hidden; font-family:Arial; }
+#ui {
+ position:fixed;
+ top:10px;
+ left:10px;
+ background:rgba(0,0,0,0.6);
+ color:white;
+ padding:10px 14px;
+ border-radius:10px;
+}
+
+#minimap{
+ position:fixed;
+ right:10px;
+ top:10px;
+ width:200px;
+ height:200px;
+ background:#111;
+ border:2px solid white;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">Chaves: <span id="keys">0</span>/500</div>
+<canvas id="minimap"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+
+<script>
+
+// ===== CENA =====
+let scene = new THREE.Scene();
+scene.background = new THREE.Color(0x202030);
+
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 3000);
+
+let renderer = new THREE.WebGLRenderer();
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// ===== LUZ =====
+let light = new THREE.HemisphereLight(0xffffff,0x444444,1.2);
+scene.add(light);
+
+// ===== CHÃO =====
+let floorGeo = new THREE.PlaneGeometry(2000,2000);
+let floorMat = new THREE.MeshStandardMaterial({color:0x444444});
+let floor = new THREE.Mesh(floorGeo,floorMat);
+floor.rotation.x = -Math.PI/2;
+scene.add(floor);
+
+// ===== PAREDES =====
+let walls = [];
+let openSpots = [];
+
+function wall(x,z){
+ let geo = new THREE.BoxGeometry(4,4,4);
+ let mat = new THREE.MeshStandardMaterial({color:0x888888});
+ let mesh = new THREE.Mesh(geo,mat);
+ mesh.position.set(x,2,z);
+ scene.add(mesh);
+ walls.push(mesh);
+}
+
+// ===== LABIRINTO =====
+function generateMaze(){
+ let size = 50;
+ let spacing = 6;
+
+ for(let x=-size; x<=size; x++){
+  for(let z=-size; z<=size; z++){
+
+   let wx = x*spacing;
+   let wz = z*spacing;
+
+   if(x===-size || x===size || z===-size || z===size){
+    wall(wx,wz);
+   }
+   else if(Math.random()<0.28){
+    wall(wx,wz);
+   }
+   else{
+    openSpots.push({x:wx,z:wz});
+   }
+  }
+ }
+}
+
+generateMaze();
+
+// ===== CHAVES =====
+let keysCollected = 0;
+
+function createKey(x,z){
+ let geo = new THREE.TorusGeometry(0.8,0.25,12,24);
+ let mat = new THREE.MeshStandardMaterial({color:0xffff00});
+ let mesh = new THREE.Mesh(geo,mat);
+ mesh.position.set(x,1.2,z);
+ scene.add(mesh);
+ return mesh;
+}
+
+function randomSpot(){
+ return openSpots[Math.floor(Math.random()*openSpots.length)];
+}
+
+let keys=[];
+
+for(let i=0;i<500;i++){
+ let s=randomSpot();
+ keys.push(createKey(s.x,s.z));
+}
+
+// ===== JOGADOR =====
+let startSpot = randomSpot();
+camera.position.set(startSpot.x,2,startSpot.z);
+
+let pitch=0;
+let yaw=0;
+
+window.addEventListener("click",()=>{
+ document.body.requestPointerLock();
+});
+
+window.addEventListener("mousemove",e=>{
+ if(document.pointerLockElement!==document.body) return;
+
+ yaw-=e.movementX*0.0025;
+ pitch-=e.movementY*0.0025;
+
+ pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,pitch));
+
+ camera.rotation.set(pitch,yaw,0);
+});
+
+// ===== CONTROLES =====
+let moveForward=false;
+let moveBackward=false;
+let moveLeft=false;
+let moveRight=false;
+
+const onKeyDown=e=>{
+ switch(e.code){
+  case 'KeyW': moveForward=true; break;
+  case 'KeyS': moveBackward=true; break;
+  case 'KeyA': moveLeft=true; break;
+  case 'KeyD': moveRight=true; break;
+ }
+};
+
+const onKeyUp=e=>{
+ switch(e.code){
+  case 'KeyW': moveForward=false; break;
+  case 'KeyS': moveBackward=false; break;
+  case 'KeyA': moveLeft=false; break;
+  case 'KeyD': moveRight=false; break;
+ }
+};
+
+document.addEventListener('keydown',onKeyDown);
+document.addEventListener('keyup',onKeyUp);
+
+let speed=0.18;
+
+// ===== MINIMAPA =====
+let map=document.getElementById("minimap");
+let ctx=map.getContext("2d");
+
+function drawMinimap(){
+ ctx.clearRect(0,0,200,200);
+
+ ctx.fillStyle="#888";
+
+ walls.forEach(w=>{
+  let x=(w.position.x/20)+100;
+  let z=(w.position.z/20)+100;
+  ctx.fillRect(x,z,3,3);
+ });
+
+ ctx.fillStyle="yellow";
+ keys.forEach(k=>{
+  if(!k) return;
+  let x=(k.position.x/20)+100;
+  let z=(k.position.z/20)+100;
+  ctx.fillRect(x,z,4,4);
+ });
+
+ ctx.fillStyle="lime";
+ let px=(camera.position.x/20)+100;
+ let pz=(camera.position.z/20)+100;
+ ctx.fillRect(px,pz,5,5);
+}
+
+// ===== LOOP =====
+function animate(){
+ requestAnimationFrame(animate);
+
+ let dir=new THREE.Vector3();
+ camera.getWorldDirection(dir);
+ dir.y=0;
+ dir.normalize();
+
+ let right=new THREE.Vector3();
+ right.crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
+
+ let move=new THREE.Vector3();
+
+ if(moveForward) move.addScaledVector(dir,speed);
+ if(moveBackward) move.addScaledVector(dir,-speed);
+ if(moveRight) move.addScaledVector(right,speed);
+ if(moveLeft) move.addScaledVector(right,-speed);
+
+ let newPos=camera.position.clone().add(move);
+
+ let blocked=false;
+
+ for(let w of walls){
+  if(newPos.distanceTo(w.position)<2){
+   blocked=true;
+   break;
+  }
+ }
+
+ if(!blocked) camera.position.copy(newPos);
+
+ camera.position.y=2;
+
+ // pegar chaves
+ keys.forEach((k,i)=>{
+  if(!k) return;
+
+  if(camera.position.distanceTo(k.position)<3){
+   scene.remove(k);
+   keys[i]=null;
+
+   keysCollected++;
+   document.getElementById("keys").textContent=keysCollected;
+
+   if(keysCollected===500){
+    alert("Você encontrou todas as 500 chaves e venceu!");
+   }
+  }
+ });
+
+ drawMinimap();
+
+ renderer.render(scene,camera);
+}
+
+animate();
+
+window.addEventListener('resize',()=>{
+ camera.aspect=window.innerWidth/window.innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(window.innerWidth,window.innerHeight);
+});
+
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
